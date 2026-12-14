@@ -43,21 +43,116 @@ function load() {
   return d
 }
 
-export const state = reactive(load())
-export const ui = reactive({ view: 'profil', draft: null, pdraft: false, confirmId: null, loadingTmdb: false })
-
-watch(state, () => {
+function loadBanner() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({
+    const s = JSON.parse(localStorage.getItem(KEY))
+    return typeof s?.banner === 'string' ? s.banner : ''
+  } catch (e) {
+    return ''
+  }
+}
+
+function loadSubject() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY))
+    const sub = s?.subject
+    if (sub && typeof sub === 'object') {
+      return {
+        src: typeof sub.src === 'string' ? sub.src : '',
+        scale: typeof sub.scale === 'number' ? sub.scale : 1,
+        x: typeof sub.x === 'number' ? sub.x : 0,
+        y: typeof sub.y === 'number' ? sub.y : 0
+      }
+    }
+  } catch (e) {}
+  return { src: '', scale: 1, x: 0, y: 0 }
+}
+
+export const state = reactive(load())
+export const ui = reactive({
+  view: 'profil',
+  draft: null,
+  pdraft: false,
+  confirmId: null,
+  loadingTmdb: false,
+  banner: loadBanner(),
+  subject: loadSubject()
+})
+
+function persist() {
+  try {
+    const payload = {
       films: state.films,
       top: state.top,
       cfg: state.cfg,
       watch: state.watchlist,
       lists: state.lists,
       profile: state.profile
-    }))
+    }
+    if (ui.banner) payload.banner = ui.banner
+    if (ui.subject?.src) payload.subject = { ...ui.subject }
+    localStorage.setItem(KEY, JSON.stringify(payload))
   } catch (e) {}
-}, { deep: true })
+}
+
+watch([state, () => ui.banner, () => ui.subject], persist, { deep: true })
+
+function readImageToDataUrl(file, maxWidth, quality, preserveAlpha = false) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) {
+      reject(new Error('File harus berupa gambar'))
+      return
+    }
+    const isAlpha = preserveAlpha && (file.type === 'image/png' || file.type === 'image/webp')
+    const mime = isAlpha ? 'image/png' : 'image/jpeg'
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(img.width * scale)
+        canvas.height = Math.round(img.height * scale)
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        resolve(isAlpha ? canvas.toDataURL(mime) : canvas.toDataURL(mime, quality))
+      }
+      img.onerror = reject
+      img.src = reader.result
+    }
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+export function readBannerFile(file, maxWidth = 1400, quality = 0.8) {
+  return readImageToDataUrl(file, maxWidth, quality, false)
+}
+
+export const setBanner = src => {
+  ui.banner = src || ''
+}
+
+export const clearBanner = () => {
+  ui.banner = ''
+}
+
+export function readSubjectFile(file, maxWidth = 1200, quality = 0.85) {
+  return readImageToDataUrl(file, maxWidth, quality, true)
+}
+
+export const setSubjectImage = src => {
+  ui.subject.src = src || ''
+  if (!src) {
+    ui.subject.scale = 1
+    ui.subject.x = 0
+    ui.subject.y = 0
+  }
+}
+
+export const clearSubjectImage = () => {
+  setSubjectImage('')
+}
 
 export const byId = id => state.films.find(f => f.id === id)
 export const recent = computed(() => byDate(state.films).slice(0, 6))
